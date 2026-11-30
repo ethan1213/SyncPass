@@ -121,6 +121,7 @@ fun BitacoraScreen(repository: SyncPassRepository, tallerId: Long, onBack: () ->
                             SelectionContainer {
                                 Text(respuesta.respuesta, style = lectura, color = colors.onSurface)
                             }
+                            respuesta.origen?.let { Text("Método: $it", style = MaterialTheme.typography.bodySmall) }
                             if (respuesta.fragmento > 0) {
                                 Surface(
                                     color = colors.primaryContainer,

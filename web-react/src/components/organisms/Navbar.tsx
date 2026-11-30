@@ -16,6 +16,7 @@ interface EnlaceNav {
 const ENLACES: EnlaceNav[] = [
   { href: '/', label: 'Inicio' },
   { href: '/mi-panel', label: 'Mi panel' },
+  { href: '/avisos', label: 'Mis avisos' },
   { href: '/proyectos', label: 'Proyectos', roles: [ROLES.admin, ROLES.coordinator] },
   { href: '/talleres', label: 'Gestionar talleres', roles: [ROLES.admin, ROLES.coordinator] },
   { href: '/acreditar', label: 'Acreditación', roles: [ROLES.admin, ROLES.coordinator, ROLES.volunteer] },

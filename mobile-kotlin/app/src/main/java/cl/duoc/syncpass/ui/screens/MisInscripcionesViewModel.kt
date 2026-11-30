@@ -21,6 +21,13 @@ data class MisInscripcionesUiState(
 
 /** RF12: talleres que el participante marco "voy a asistir" y aun no acredita. */
 class MisInscripcionesViewModel(private val repository: SyncPassRepository) : ViewModel() {
+    fun cancelar(tallerId: Long, token: String?) = viewModelScope.launch {
+        if (token == null) return@launch
+        _state.update { it.copy(marcandoId = tallerId, error = "") }
+        runCatching { repository.cancelarInscripcion(tallerId, token) }
+            .onSuccess { _state.update { it.copy(marcandoId = null, pendientes = it.pendientes - tallerId) } }
+            .onFailure { e -> _state.update { it.copy(marcandoId = null, error = e.message ?: "No se pudo cancelar.") } }
+    }
     private val _state = MutableStateFlow(MisInscripcionesUiState())
     val state = _state.asStateFlow()
 

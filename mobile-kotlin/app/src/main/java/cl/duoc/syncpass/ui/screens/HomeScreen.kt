@@ -56,6 +56,7 @@ fun HomeScreen(
     onNavigateToLogin: () -> Unit,
     onNavigateToMisInscripciones: () -> Unit = {}
 ) {
+    val reminderContext = androidx.compose.ui.platform.LocalContext.current
     val formato = LocalFormatoPantalla.current
     val vm = syncPassViewModel(repository) { HomeViewModel(it) }
     val state by vm.state.collectAsState()
@@ -72,6 +73,7 @@ fun HomeScreen(
             while (true) {
                 delay(20_000)
                 vm.refreshCatalog().join()
+                vm.refreshInscripciones(token).join()
             }
         }
     }
@@ -144,6 +146,7 @@ fun HomeScreen(
                                 text = { Text("Cerrar sesión") },
                                 onClick = {
                                     mostrarMenuCuenta = false
+                                    cl.duoc.syncpass.data.TallerReminders.clear(reminderContext)
                                     AuthSession.signOut()
                                 }
                             )

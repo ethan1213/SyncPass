@@ -18,6 +18,7 @@ import RoleDashboard from './pages/RoleDashboard';
 import MyQrPage from './pages/MyQrPage';
 import BitacoraPage from './pages/BitacoraPage';
 import MisTalleresPendientesPage from './pages/MisTalleresPendientesPage';
+import NotificacionesPage from './pages/NotificacionesPage';
 import { ROLES } from './config/auth';
 import { useSession } from './auth/SessionProvider';
 import { useUserRoles } from './hooks/useRoles';
@@ -172,6 +173,7 @@ export default function App() {
             <Route path="/mi-panel">{protect(<RoleDashboard />)}</Route>
             <Route path="/mi-qr">{protect(<MyQrPage />)}</Route>
             <Route path="/mis-talleres">{protect(<MisTalleresPendientesPage />)}</Route>
+            <Route path="/avisos">{protect(<NotificacionesPage />)}</Route>
             <Route path="/talleres/:id/gestion">{({ id }) => {
               const taller = talleres.find((registro) => String(registro.id) === id);
               return protect(taller ? <GestionTallerPage key={id} taller={taller} /> :

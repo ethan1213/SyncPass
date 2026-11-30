@@ -32,12 +32,12 @@ export default function MisTalleresPendientesPage() {
   }
   useEffect(() => { cargar(); }, []);
 
-  async function marcar(tallerId: number) {
+  async function marcar(tallerId: number, cancelar = false) {
     setBusyId(tallerId);
     setError('');
     try {
       const token = await getAccessTokenSilently();
-      await request('/api/eventos/' + tallerId + '/inscripcion', { method: 'POST', token });
+      await request('/api/eventos/' + tallerId + '/inscripcion', { method: cancelar ? 'DELETE' : 'POST', token });
       await cargar();
     } catch (e) {
       setError((e as Error).message);
@@ -72,6 +72,7 @@ export default function MisTalleresPendientesPage() {
                       {t.zonaRestringida ? 'Zona: ' + t.zonaRestringida : ''}
                     </p>
                   )}
+                  {pendiente && !asistido && <button className="btn btn-secondary btn-sm" disabled={busyId === t.id} onClick={() => marcar(t.id, true)}>Cancelar inscripción</button>}
                   {asistido ? (
                     <span className="pill pill-ok">✔ Asististe</span>
                   ) : pendiente ? (

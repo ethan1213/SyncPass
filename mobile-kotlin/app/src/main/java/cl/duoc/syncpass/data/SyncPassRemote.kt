@@ -25,21 +25,24 @@ data class ConfirmRequest(val username: String, val code: String)
 data class UsernameRequest(val username: String)
 data class BitacoraDto(val contenido: String, val resumen: String, val actualizadoEn: String, val fragmentos: List<String>)
 data class PreguntaBitacora(val pregunta: String)
-data class RespuestaBitacora(val respuesta: String, val fragmento: Int, val cita: String)
+data class RespuestaBitacora(val respuesta: String, val fragmento: Int, val cita: String, val origen: String? = null)
 data class PeticionResumen(val contenido: String, val autorizaProveedor: Boolean)
 data class BorradorBitacora(val resumen: String, val origen: String)
 data class PublicacionBitacora(val contenido: String, val resumenRevisado: String)
 data class ApunteRemoto(val id: String, val texto: String)
 data class GuestJoinRequest(val dispositivoId: String, val nombre: String,
-    val latitud: Double? = null, val longitud: Double? = null, val precisionMetros: Float? = null)
+    val latitud: Double? = null, val longitud: Double? = null, val precisionMetros: Float? = null,
+    val capturadoEn: String? = null)
 data class JoinLocation(val latitud: Double? = null, val longitud: Double? = null,
-    val precisionMetros: Float? = null)
+    val precisionMetros: Float? = null, val capturadoEn: String? = null)
 data class JoinResult(val estado: String, val registroId: String, val participante: String, val invitado: Boolean)
 data class RecordingStatus(val grabado: Boolean, val resumenDisponible: Boolean, val mensaje: String)
 /** RF12: preinscripcion a un taller ("pendiente" hasta que una acreditacion real la pasa a "asistio"). */
 data class InscripcionDto(val id: Long, val tallerId: Long, val estado: String)
 
 interface SyncPassApi {
+    @retrofit2.http.DELETE("api/eventos/{tallerId}/inscripcion") suspend fun cancelarInscripcion(
+        @Path("tallerId") tallerId: Long, @Header("Authorization") authorization: String)
     @POST("api/auth/login") suspend fun login(@Body request: LoginRequest): LoginResult
     @POST("api/auth/register") suspend fun register(@Body request: RegisterRequest): RegisterResult
     @POST("api/auth/confirm") suspend fun confirm(@Body request: ConfirmRequest)

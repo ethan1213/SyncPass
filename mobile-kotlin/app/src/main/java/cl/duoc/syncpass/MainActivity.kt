@@ -38,6 +38,16 @@ import cl.duoc.syncpass.data.SyncPassRepository
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var notificationRequest by mutableStateOf<Pair<Long, Long>?>(null)
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readNotification(intent)
+    }
+    private fun readNotification(intent: android.content.Intent) {
+        val id = intent.getLongExtra("tallerId", 0)
+        if (id > 0) notificationRequest = id to System.nanoTime()
+    }
     // La demo local no mezcla su cola Room con registros pendientes del entorno AWS.
     private val repository by lazy {
         val local = BuildConfig.DEBUG && BuildConfig.API_BASE_URL.startsWith("http://127.0.0.1:")
@@ -60,6 +70,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readNotification(intent)
         connectivity.registerDefaultNetworkCallback(networkCallback)
         setContent {
             // El formato se recalcula al rotar o en multiventana, de modo que la
@@ -68,7 +79,7 @@ class MainActivity : ComponentActivity() {
 
             SyncPassTheme {
                 CompositionLocalProvider(LocalFormatoPantalla provides formato) {
-                    SyncPassNavigation(repository, ::syncPending)
+                    SyncPassNavigation(repository, ::syncPending, notificationRequest)
                 }
             }
         }
@@ -76,13 +87,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun SyncPassNavigation(repository: SyncPassRepository, onAuthenticated: () -> Unit) {
+fun SyncPassNavigation(repository: SyncPassRepository, onAuthenticated: () -> Unit, notificationRequest: Pair<Long, Long>? = null) {
     val navController = rememberNavController()
     // Un solo EntryViewModel para todo el flujo de entrada: la pantalla inicial,
     // el escaner del QR del taller y el detalle comparten el mismo estado.
     val entryVm = syncPassViewModel(repository) { EntryViewModel(it) }
     var selectedTaller by remember { mutableLongStateOf(0L) }
     var guestTallerId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(notificationRequest) {
+        notificationRequest?.first?.let { id ->
+            entryVm.openGuest(id, onFound = { navController.navigate(Screen.GuestTaller.route) }, autoJoin = false)
+        }
+    }
 
     NavHost(
         navController = navController,

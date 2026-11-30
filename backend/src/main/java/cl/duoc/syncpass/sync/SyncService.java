@@ -7,7 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import cl.duoc.syncpass.common.GeoFence;
+import cl.duoc.syncpass.common.AttendancePolicy;
+import cl.duoc.syncpass.inscripcion.InscripcionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
@@ -31,8 +32,13 @@ public class SyncService {
 
     private final JdbcTemplate db;
 
-    public SyncService(JdbcTemplate db) {
+    private final AttendancePolicy policy;
+    private final InscripcionService inscripciones;
+
+    public SyncService(JdbcTemplate db, AttendancePolicy policy, InscripcionService inscripciones) {
         this.db = db;
+        this.policy = policy;
+        this.inscripciones = inscripciones;
     }
 
     public record Registro(@NotNull UUID id,
@@ -75,11 +81,12 @@ public class SyncService {
             }
 
             if (registro.tipo().equals("asistencia") && yaAcreditada(registro)) {
+                inscripciones.marcarAsistio(registro.tallerId(), UUID.fromString(registro.participante().substring(4)).toString(), null);
                 aceptados.add(registro.id().toString());
                 continue;
             }
 
-            if (registro.tipo().equals("asistencia")) validarAsistencia(registro);
+            if (registro.tipo().equals("asistencia")) validarAsistencia(registro, sub, grupos);
 
             String participante = switch (registro.tipo()) {
                 case "encuesta" -> sub;
@@ -90,6 +97,8 @@ public class SyncService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Falta participante");
 
             insertar(registro, sub, participante);
+            if (registro.tipo().equals("asistencia"))
+                inscripciones.marcarAsistio(registro.tallerId(), UUID.fromString(participante.substring(4)).toString(), null);
             aceptados.add(registro.id().toString());
         }
         return aceptados;
@@ -162,27 +171,17 @@ public class SyncService {
             """, registro.tallerId(), "sp1:" + participante, participante).isEmpty();
     }
 
-    private void validarAsistencia(Registro registro) {
+    private void validarAsistencia(Registro registro, String actorSub, List<String> grupos) {
         if (registro.participante() == null || !registro.participante().matches(QR_PARTICIPANTE))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "QR SyncPass inválido");
-
-        var sitios = db.queryForList(
-            "SELECT latitud,longitud,radio_metros FROM talleres WHERE id=?", registro.tallerId());
-        if (sitios.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Taller no encontrado");
-
-        var sitio = sitios.get(0);
-        var lat = sitio.get("latitud") == null ? null : ((Number) sitio.get("latitud")).doubleValue();
-        var lon = sitio.get("longitud") == null ? null : ((Number) sitio.get("longitud")).doubleValue();
-        var radio = sitio.get("radio_metros") == null ? null : ((Number) sitio.get("radio_metros")).doubleValue();
-
-        switch (GeoFence.evaluar(lat, lon, radio,
-                registro.latitud(), registro.longitud(), registro.precisionMetros())) {
-            case FALTA_UBICACION -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "Se requiere ubicación GPS para este taller");
-            case FUERA_DE_RADIO -> throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                "Fuera del radio del taller o ubicación imprecisa");
-            case ACEPTADA -> { }
-        }
+        var sitio = policy.bloquear(registro.tallerId());
+        String participanteSub = UUID.fromString(registro.participante().substring(4)).toString();
+        // Los roles del monitor no son los roles de la persona acreditada.
+        // Si no hay token de esa persona, no se presume que cumple un rol restringido.
+        policy.verificarDominio(sitio, participanteSub,
+            participanteSub.equals(actorSub) ? grupos : List.of());
+        policy.verificarCupo(registro.tallerId(), sitio);
+        policy.verificarUbicacion(sitio, registro.latitud(), registro.longitud(), registro.precisionMetros());
     }
 
     private void insertar(Registro r, String owner, String participante) {

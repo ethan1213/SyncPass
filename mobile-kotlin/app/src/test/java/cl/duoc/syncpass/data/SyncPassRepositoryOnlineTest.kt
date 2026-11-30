@@ -25,6 +25,7 @@ private fun httpError(code: Int): HttpException =
  * o lanza [errors] si corresponde, sin tocar la red real.
  */
 internal class FakeSyncPassApi : SyncPassApi {
+    override suspend fun cancelarInscripcion(tallerId: Long, authorization: String) {}
     var loginResult: LoginResult = LoginResult("access", "id", "refresh", 3600)
     var registerResult: RegisterResult = RegisterResult(userConfirmed = false, destination = "e@x.cl")
     var talleresResult: List<TallerDto> = emptyList()
@@ -282,16 +283,36 @@ class SyncPassRepositoryOnlineTest {
 
     @Test fun flushEntriesOnlineSendsAccountEntryOnlyWhenTokenPresent() = runBlocking {
         online = false
-        repository.joinAccount(4, "ignorado-offline")
+        repository.joinAccount(4, fakeJwt("cuenta-original"))
         online = true
 
         val sinToken = repository.flushEntries(null)
         assertEquals(0, sinToken.enviados)
         assertEquals(1, repository.pendingEntries())
 
-        val conToken = repository.flushEntries("token-real")
+        val conToken = repository.flushEntries(fakeJwt("cuenta-original"))
         assertEquals(1, conToken.enviados)
         assertEquals(0, repository.pendingEntries())
+    }
+
+    @Test fun accountEntryCannotBeSentByAnotherAccount() = runBlocking {
+        online = false
+        repository.joinAccount(4, fakeJwt("cuenta-A"))
+        online = true
+        assertEquals(0, repository.flushEntries(fakeJwt("cuenta-B")).enviados)
+        assertEquals(1, repository.pendingEntries())
+        assertEquals(1, repository.flushEntries(fakeJwt("cuenta-A")).enviados)
+        assertEquals(0, repository.pendingEntries())
+    }
+
+    @Test fun legacyEntryWithoutOwnerIsPreservedAndNotAssignedToCurrentAccount() = runBlocking {
+        online = false
+        repository.joinAccount(4, "legacy-token-without-sub")
+        online = true
+        val result = repository.flushEntries(fakeJwt("cuenta-A"))
+        assertEquals(0, result.enviados)
+        assertEquals(1, repository.pendingEntries())
+        assertTrue(result.motivo.orEmpty().contains("sin cuenta identificada"))
     }
 
     @Test fun flushEntriesDiscardsRowOnDefinitiveHttpRejection() = runBlocking {

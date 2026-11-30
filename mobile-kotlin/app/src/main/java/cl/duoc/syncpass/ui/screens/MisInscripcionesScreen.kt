@@ -15,12 +15,16 @@ import cl.duoc.syncpass.ui.syncPassViewModel
  * RF12: lista los talleres y deja marcar "voy a asistir" (preinscripcion en el
  * servidor). La acreditacion real por QR es la que confirma la asistencia.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MisInscripcionesScreen(repository: SyncPassRepository, onVolver: () -> Unit) {
     val vm = syncPassViewModel(repository) { MisInscripcionesViewModel(it) }
     val state by vm.state.collectAsState()
     val token = AuthSession.accessToken
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var reminderPreference by remember { mutableStateOf(cl.duoc.syncpass.data.TallerReminders.preference(context)) }
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { vm.cargar(token) }
     LaunchedEffect(token) { vm.cargar(token) }
 
     Scaffold(topBar = {
@@ -30,6 +34,18 @@ fun MisInscripcionesScreen(repository: SyncPassRepository, onVolver: () -> Unit)
     }) { padding ->
         Column(Modifier.padding(padding).padding(16.dp).fillMaxSize()) {
             Text("Marca los talleres a los que piensas asistir.", style = MaterialTheme.typography.bodyMedium)
+            Text("Recordatorios locales: $reminderPreference. Se actualizan al sincronizar; Android puede retrasar el aviso.")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("30", "60", "ambos", "desactivado").forEach { option ->
+                    FilterChip(selected = reminderPreference == option, label = { Text(if(option == "30" || option == "60") "$option min" else option) }, onClick = {
+                        reminderPreference = option
+                        cl.duoc.syncpass.data.TallerReminders.setPreference(context, option)
+                        vm.cargar(token)
+                        if (option != "desactivado" && android.os.Build.VERSION.SDK_INT >= 33)
+                            permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    })
+                }
+            }
             Spacer(Modifier.height(12.dp))
             if (state.error.isNotBlank()) Text(state.error, color = MaterialTheme.colorScheme.error)
             if (state.cargando) CircularProgressIndicator()
@@ -41,6 +57,7 @@ fun MisInscripcionesScreen(repository: SyncPassRepository, onVolver: () -> Unit)
                         Column(Modifier.padding(12.dp)) {
                             Text(taller.title, style = MaterialTheme.typography.titleMedium)
                             Text(taller.comuna.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                            Text(taller.fechaHora.orEmpty() + " · " + taller.direccion.orEmpty(), style = MaterialTheme.typography.bodySmall)
                             if (!taller.rolesPermitidos.isNullOrBlank() || !taller.zonaRestringida.isNullOrBlank()) {
                                 Text("Restringido: ${taller.rolesPermitidos ?: ""} ${taller.zonaRestringida ?: ""}",
                                     style = MaterialTheme.typography.bodySmall)
@@ -55,6 +72,7 @@ fun MisInscripcionesScreen(repository: SyncPassRepository, onVolver: () -> Unit)
                                     Text(if (state.marcandoId == taller.id) "Marcando…" else "Marcar que voy")
                                 }
                             }
+                            if (pendiente && !asistido) TextButton(onClick = { vm.cancelar(taller.id, token) }, enabled = state.marcandoId != taller.id) { Text("Cancelar inscripción") }
                         }
                     }
                 }

@@ -8,6 +8,7 @@ interface Respuesta {
   respuesta: string;
   fragmento: number;
   cita?: string;
+  origen?: string;
 }
 
 /** La Web Speech API no forma parte del DOM estándar de TypeScript; se tipa mínimamente aquí. */
@@ -345,6 +346,7 @@ export default function BitacoraPage({ tallerId }: BitacoraPageProps) {
         <input id="pregunta-bitacora" value={pregunta} onChange={(e) => setPregunta(e.target.value)} maxLength={300} style={{ width: '100%', padding: 12 }} placeholder="¿Qué se explicó sobre…?" />
         <button className="btn btn-primary" disabled={ocupado} type="submit">Buscar respuesta</button></form>
       {respuesta && <div className="alert alert-info" role="status"><strong>Respuesta basada en la bitácora:</strong> {respuesta.respuesta}
+        {respuesta.origen && <p>Método: {respuesta.origen}</p>}
         {respuesta.fragmento > 0 && <p>Fuente: fragmento {respuesta.fragmento} del contenido guardado.</p>}
         {respuesta.cita && <blockquote>{respuesta.cita}</blockquote>}</div>}
     </section>}

@@ -17,6 +17,7 @@
 
     <!-- Avisos visuales inmediatos de registro y de pendientes por sincronizar. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- La camara es necesaria para el escaneo, pero la app debe poder instalarse
          en tablets sin camara trasera para usarse en modo consulta y reportes. -->
@@ -37,6 +38,15 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.SyncPass"
         tools:targetApi="31">
+        <receiver android:name=".data.TallerReminderReceiver" android:exported="false" />
+        <receiver android:name=".data.TallerReminderBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"

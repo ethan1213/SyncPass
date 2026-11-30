@@ -42,7 +42,7 @@ class EntryViewModel(private val repository: SyncPassRepository) : ViewModel() {
 
     fun clearError() { error = "" }
 
-    fun openGuest(id: Long, onFound: (Long) -> Unit, onNotFound: () -> Unit = {}) {
+    fun openGuest(id: Long, onFound: (Long) -> Unit, autoJoin: Boolean = true, onNotFound: () -> Unit = {}) {
         if (busy || id <= 0) return
         busy = true
         error = ""
@@ -61,7 +61,7 @@ class EntryViewModel(private val repository: SyncPassRepository) : ViewModel() {
                 viewModelScope.launch {
                     recordingMessage = runCatching { repository.recordingStatus(id).mensaje }.getOrDefault("")
                 }
-                if (taller.latitud == null) AuthSession.accessToken?.let { token -> joinAccount(id, token) }
+                if (autoJoin && taller.latitud == null) AuthSession.accessToken?.let { token -> joinAccount(id, token) }
             } else {
                 error = if (snapshot.fromCache)
                     "Sin conexión y el taller no está guardado en el teléfono. Conéctate e intenta de nuevo."

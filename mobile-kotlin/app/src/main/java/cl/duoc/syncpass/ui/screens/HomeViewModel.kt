@@ -89,6 +89,8 @@ class HomeViewModel(private val repository: SyncPassRepository) : ViewModel() {
         if (cola != null && cola.enviados > 0) avisos += "${cola.enviados} asistencia(s) enviada(s)"
         if (cola != null && cola.descartados > 0)
             avisos += "${cola.descartados} rechazada(s) por el servidor (${cola.motivo ?: "sin detalle"})"
+        if (cola != null && cola.descartados == 0 && cola.motivo != null)
+            avisos += cola.motivo
 
         if (owner != null && token != null && pendientes.isNotEmpty()) {
             runCatching { repository.sync(owner, token) }

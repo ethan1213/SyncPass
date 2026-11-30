@@ -9,15 +9,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class InscripcionService {
 
     private final InscripcionRepository repository;
+    private final cl.duoc.syncpass.common.AttendancePolicy policy;
 
-    public InscripcionService(InscripcionRepository repository) {
+    public InscripcionService(InscripcionRepository repository, cl.duoc.syncpass.common.AttendancePolicy policy) {
         this.repository = repository;
+        this.policy = policy;
     }
 
     /** El usuario declara que planea asistir. Idempotente: no duplica si ya existia. */
     @Transactional
     public Inscripcion marcarPendiente(Long tallerId, String sub, String deviceId) {
-        return buscar(tallerId, sub, deviceId).orElseGet(() -> {
+        policy.bloquear(tallerId);
+        var result = buscar(tallerId, sub, deviceId).orElseGet(() -> {
             var fila = new Inscripcion();
             fila.tallerId = tallerId;
             fila.participanteSub = sub;
@@ -25,6 +28,23 @@ public class InscripcionService {
             fila.estado = "pendiente";
             fila.creadoEn = Instant.now();
             return repository.save(fila);
+        });
+        if ("cancelada".equals(result.estado)) {
+            result.estado = "pendiente";
+            result.creadoEn = Instant.now();
+            repository.save(result);
+        }
+        return result;
+    }
+
+    @Transactional
+    public void cancelar(Long tallerId, String sub) {
+        policy.bloquear(tallerId);
+        buscar(tallerId, sub, null).ifPresent(fila -> {
+            if ("asistio".equals(fila.estado))
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"La asistencia ya registrada se conserva.");
+            fila.estado = "cancelada";
+            repository.save(fila);
         });
     }
 
@@ -34,6 +54,7 @@ public class InscripcionService {
      */
     @Transactional
     public void marcarAsistio(Long tallerId, String sub, String deviceId) {
+        policy.bloquear(tallerId);
         var fila = buscar(tallerId, sub, deviceId).orElseGet(() -> {
             var nueva = new Inscripcion();
             nueva.tallerId = tallerId;
@@ -43,7 +64,7 @@ public class InscripcionService {
             return nueva;
         });
         fila.estado = "asistio";
-        fila.asistioEn = Instant.now();
+        if (fila.asistioEn == null) fila.asistioEn = Instant.now();
         repository.save(fila);
     }
 

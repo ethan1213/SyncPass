@@ -58,7 +58,8 @@ data class PendingEntry(
     val tallerId: Long, val modo: String, val dispositivoId: String,
     val nombre: String? = null,
     val latitud: Double? = null, val longitud: Double? = null, val precisionMetros: Float? = null,
-    val timestamp: String = Instant.now().toString()
+    val timestamp: String = Instant.now().toString(),
+    val ownerSub: String? = null
 )
 
 @Dao interface IngresoDao {
@@ -84,11 +85,18 @@ data class PendingEntry(
 }
 
 @Database(entities = [PendingRecord::class, TallerDto::class, PendingEntry::class],
-    version = 5, exportSchema = false)
+    version = 6, exportSchema = false)
 abstract class SyncPassDb : RoomDatabase() {
     abstract fun pending(): PendingDao
     abstract fun talleres(): TallerDao
     abstract fun ingresos(): IngresoDao
+}
+
+internal val entryOwnerMigration = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // No inferir dueño de pendientes antiguos: se conservan sin enviarlos con otra cuenta.
+        db.execSQL("ALTER TABLE ingresos ADD COLUMN ownerSub TEXT")
+    }
 }
 
 private val catalogMigration = object : Migration(1, 2) {
@@ -140,5 +148,5 @@ private val geoMigration = object : Migration(2, 3) {
 
 internal fun abrirBaseLocal(context: Context, nombre: String): SyncPassDb =
     Room.databaseBuilder(context.applicationContext, SyncPassDb::class.java, nombre)
-        .addMigrations(catalogMigration, geoMigration, entryQueueMigration, dominioMigration)
+        .addMigrations(catalogMigration, geoMigration, entryQueueMigration, dominioMigration, entryOwnerMigration)
         .build()

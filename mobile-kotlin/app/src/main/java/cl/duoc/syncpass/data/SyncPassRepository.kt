@@ -7,6 +7,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
 import java.util.UUID
+import android.util.Base64
+import org.json.JSONObject
 
 /** Estado que devuelve la app cuando la asistencia quedo guardada sin conexion. */
 const val ESTADO_PENDIENTE = "pendiente_local"
@@ -49,6 +51,12 @@ class SyncPassRepository(
     val online: Flow<Boolean> get() = connectivity.online
     fun isOnline(): Boolean = connected()
     private fun requireNetwork() { if (!connected()) throw OfflineException() }
+
+    private fun subject(token: String): String? = runCatching {
+        val payload = token.split('.')[1]
+        JSONObject(String(Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)))
+            .optString("sub").takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     /** Cognito exige red: sin ella se avisa y queda disponible el modo invitado. */
     private fun requireNetworkForAuth() {
@@ -110,7 +118,7 @@ class SyncPassRepository(
         val point = locationFor(tallerId)
         if (!connected()) {
             db.ingresos().save(PendingEntry(tallerId = tallerId, modo = "cuenta",
-                dispositivoId = deviceId(), latitud = point.latitud,
+                dispositivoId = deviceId(), ownerSub = subject(token), latitud = point.latitud,
                 longitud = point.longitud, precisionMetros = point.precisionMetros))
             return JoinResult(ESTADO_PENDIENTE, "", "", false)
         }
@@ -135,11 +143,17 @@ class SyncPassRepository(
             try {
                 if (row.modo == "invitado") {
                     api.joinGuest(row.tallerId, GuestJoinRequest(row.dispositivoId,
-                        row.nombre.orEmpty(), row.latitud, row.longitud, row.precisionMetros))
+                        row.nombre.orEmpty(), row.latitud, row.longitud, row.precisionMetros, row.timestamp))
                 } else {
                     if (token == null) continue
+                    if (row.ownerSub == null || row.ownerSub != subject(token)) {
+                        motivo = if (row.ownerSub == null)
+                            "Conservamos ingresos antiguos sin cuenta identificada; requieren revisión antes de enviarlos."
+                        else "Hay ingresos pendientes de otra cuenta; inicia sesión con la cuenta original."
+                        continue
+                    }
                     api.joinAccount(row.tallerId, "Bearer $token",
-                        JoinLocation(row.latitud, row.longitud, row.precisionMetros))
+                        JoinLocation(row.latitud, row.longitud, row.precisionMetros, row.timestamp))
                 }
                 db.ingresos().delete(row.id)
                 enviados++
@@ -223,11 +237,22 @@ class SyncPassRepository(
     /** RF12: declara que se planea asistir. Exige red; no se encola offline (es una preferencia, no una acreditacion). */
     suspend fun marcarPendiente(tallerId: Long, token: String): InscripcionDto {
         requireNetwork()
-        return api.marcarPendiente(tallerId, "Bearer $token")
+        val result = api.marcarPendiente(tallerId, "Bearer $token")
+        if (result.estado == "pendiente")
+            TallerReminders.confirmed(appContext, tallerId, cachedTaller(tallerId)?.title ?: "Taller #$tallerId")
+        misInscripciones(token)
+        return result
     }
     suspend fun misInscripciones(token: String): List<InscripcionDto> {
         requireNetwork()
-        return api.misInscripciones("Bearer $token")
+        val result = api.misInscripciones("Bearer $token")
+        subject(token)?.let { TallerReminders.sync(appContext, it, cachedTalleres(), result) }
+        return result
+    }
+    suspend fun cancelarInscripcion(tallerId: Long, token: String) {
+        requireNetwork()
+        api.cancelarInscripcion(tallerId, "Bearer $token")
+        misInscripciones(token)
     }
     suspend fun queue(row: PendingRecord) = db.pending().save(row)
     suspend fun sync(owner: String, accessToken: String): Int = syncMutex.withLock {

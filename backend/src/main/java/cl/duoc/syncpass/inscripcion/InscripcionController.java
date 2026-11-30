@@ -31,4 +31,10 @@ public class InscripcionController {
     public List<Inscripcion> listar(@PathVariable Long tallerId) {
         return service.listar(tallerId);
     }
+
+    @DeleteMapping("/inscripcion")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void cancelar(@PathVariable Long tallerId, @AuthenticationPrincipal Jwt jwt) {
+        service.cancelar(tallerId, jwt.getSubject());
+    }
 }
