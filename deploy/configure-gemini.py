@@ -9,7 +9,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 
 def validate_provider(key, opener=urlopen):
@@ -19,12 +19,15 @@ def validate_provider(key, opener=urlopen):
         with opener(Request(endpoint + '?pageSize=1000', headers=headers), timeout=25) as response:
             models = json.load(response).get('models', [])
     except HTTPError as error:
+        error.close()
         raise RuntimeError('No se pudieron listar los modelos (HTTP %d)' % error.code) from None
+    except (TimeoutError, URLError):
+        raise RuntimeError('No se pudo consultar la lista de modelos por un fallo de conexión o tiempo de espera') from None
     available = [m['name'].removeprefix('models/') for m in models
                  if 'generateContent' in m.get('supportedGenerationMethods', [])
                  and re.fullmatch(r'models/gemini-[a-z0-9.-]+', m.get('name', ''))
                  and not any(part in m['name'] for part in ('image', 'tts', 'live', 'native-audio', 'robotics'))]
-    preferred = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite']
+    preferred = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash']
     choices = [m for m in preferred if m in available]
     choices += sorted(m for m in available if 'flash' in m and m not in choices)
     if not choices:
@@ -32,22 +35,32 @@ def validate_provider(key, opener=urlopen):
     payload = {'contents': [{'parts': [{'text': 'Responde solamente OK.'}]}],
                'generationConfig': {'maxOutputTokens': 1024}}
     for model in choices[:3]:
+        print('Comprobando %s (máximo 55 segundos)...' % model, flush=True)
         request = Request(endpoint + '/' + model + ':generateContent', headers=headers,
                           data=json.dumps(payload).encode(), method='POST')
         try:
-            with opener(request, timeout=35) as response:
+            with opener(request, timeout=55) as response:
                 result = json.load(response)
         except HTTPError as error:
+            error.close()
             if error.code == 404:
                 print('Modelo %s no disponible; comprobando otra opción.' % model)
                 continue
             raise RuntimeError('Falló la generación de prueba con %s (HTTP %d)' % (model, error.code)) from None
+        except TimeoutError:
+            print('El modelo %s tardó demasiado; comprobando otra opción.' % model, flush=True)
+            continue
+        except URLError as error:
+            if isinstance(error.reason, TimeoutError):
+                print('El modelo %s agotó el tiempo de conexión; comprobando otra opción.' % model, flush=True)
+                continue
+            raise RuntimeError('No se pudo conectar con Gemini; revisa la conectividad de EC2') from None
         candidates = result.get('candidates', [])
         parts = candidates[0].get('content', {}).get('parts', []) if candidates else []
         if not any(p.get('text', '').strip() for p in parts if not p.get('thought')):
             raise ValueError('El proveedor no devolvió texto visible con ' + model)
         return model
-    raise ValueError('Los modelos probados devolvieron 404; no se cambió la configuración')
+    raise ValueError('Ninguno de los modelos probados respondió a tiempo y sin 404')
 
 
 def configure(path=Path('/etc/syncpass/syncpass.env')):
@@ -87,4 +100,7 @@ if __name__ == '__main__':
         sys.exit(1)
     except (ValueError, RuntimeError) as error:
         print(str(error) + '. No se cambió la configuración.', file=sys.stderr)
+        sys.exit(1)
+    except (TimeoutError, URLError, OSError):
+        print('Fallo de red o de acceso al archivo de configuración. No se completó la configuración.', file=sys.stderr)
         sys.exit(1)

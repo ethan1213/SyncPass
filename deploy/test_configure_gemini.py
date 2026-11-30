@@ -6,7 +6,7 @@ import re
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 spec = importlib.util.spec_from_file_location('configure_gemini', Path(__file__).with_name('configure-gemini.py'))
 module = importlib.util.module_from_spec(spec)
@@ -18,6 +18,38 @@ def response(data):
 
 
 class ConfigureGeminiTest(unittest.TestCase):
+    def test_timeout_during_response_read_falls_back_to_another_model(self):
+        class SlowResponse(io.BytesIO):
+            def read(self, *args):raise TimeoutError('read timed out')
+        calls=[]
+        def opener(request, **kwargs):
+            calls.append(request.full_url)
+            if request.get_method() == 'GET':
+                return response({'models': [
+                    {'name':'models/gemini-flash-lite-latest','supportedGenerationMethods':['generateContent']},
+                    {'name':'models/gemini-flash-latest','supportedGenerationMethods':['generateContent']}]})
+            self.assertEqual(55,kwargs['timeout'])
+            if 'gemini-flash-lite-latest:' in request.full_url:return SlowResponse()
+            return response({'candidates':[{'content':{'parts':[{'text':'OK'}]}}]})
+        self.assertEqual('gemini-flash-latest', module.validate_provider('example-key',opener))
+        self.assertEqual(3,len(calls))
+
+    def test_all_timeouts_produce_controlled_error_after_bounded_attempts(self):
+        calls=[]
+        def opener(request, **kwargs):
+            calls.append(request.full_url)
+            if request.get_method() == 'GET':
+                return response({'models':[{'name':'models/gemini-flash-'+str(i),'supportedGenerationMethods':['generateContent']} for i in range(5)]})
+            raise URLError(TimeoutError('timed out'))
+        with self.assertRaisesRegex(ValueError,'Ninguno de los modelos'):
+            module.validate_provider('example-key',opener)
+        self.assertEqual(4,len(calls))
+
+    def test_listing_timeout_has_a_clear_message(self):
+        def opener(request, **kwargs):raise TimeoutError('timed out')
+        with self.assertRaisesRegex(RuntimeError,'lista de modelos.*tiempo de espera'):
+            module.validate_provider('example-key',opener)
+
     def test_retries_only_missing_models_and_accepts_dotted_key(self):
         calls = []
         def opener(request, **kwargs):
