@@ -12,34 +12,52 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 
-def configure():
-    if os.geteuid() != 0:
-        raise RuntimeError("Ejecuta con sudo en EC2")
-    path = Path('/etc/syncpass/syncpass.env')
-    current = path.read_text()
-    key = getpass.getpass('Clave Gemini existente (entrada oculta, no pegar en el chat): ').strip()
-    if not re.fullmatch(r'[A-Za-z0-9_-]{20,}', key):
-        raise ValueError('Formato de clave inválido')
+def validate_provider(key, opener=urlopen):
     endpoint = 'https://generativelanguage.googleapis.com/v1beta/models'
     headers = {'x-goog-api-key': key, 'Content-Type': 'application/json'}
-    with urlopen(Request(endpoint, headers=headers), timeout=25) as response:
-        models = json.load(response).get('models', [])
+    try:
+        with opener(Request(endpoint + '?pageSize=1000', headers=headers), timeout=25) as response:
+            models = json.load(response).get('models', [])
+    except HTTPError as error:
+        raise RuntimeError('No se pudieron listar los modelos (HTTP %d)' % error.code) from None
     available = [m['name'].removeprefix('models/') for m in models
                  if 'generateContent' in m.get('supportedGenerationMethods', [])
-                 and re.fullmatch(r'models/gemini-[a-z0-9.-]+', m.get('name', ''))]
-    if not available:
-        raise ValueError('La cuenta no devuelve modelos Gemini para generateContent')
-    preferred = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
-    model = next((m for m in preferred if m in available), sorted(available)[0])
+                 and re.fullmatch(r'models/gemini-[a-z0-9.-]+', m.get('name', ''))
+                 and not any(part in m['name'] for part in ('image', 'tts', 'live', 'native-audio', 'robotics'))]
+    preferred = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite']
+    choices = [m for m in preferred if m in available]
+    choices += sorted(m for m in available if 'flash' in m and m not in choices)
+    if not choices:
+        raise ValueError('La cuenta no devuelve modelos Flash de texto para generateContent')
     payload = {'contents': [{'parts': [{'text': 'Responde solamente OK.'}]}],
-               'generationConfig': {'maxOutputTokens': 128}}
-    request = Request(endpoint + '/' + model + ':generateContent', headers=headers,
-                      data=json.dumps(payload).encode(), method='POST')
-    with urlopen(request, timeout=35) as response:
-        result = json.load(response)
-    candidates = result.get('candidates', [])
-    if not candidates or not candidates[0].get('content', {}).get('parts'):
-        raise ValueError('El proveedor no devolvió una generación válida')
+               'generationConfig': {'maxOutputTokens': 1024}}
+    for model in choices[:3]:
+        request = Request(endpoint + '/' + model + ':generateContent', headers=headers,
+                          data=json.dumps(payload).encode(), method='POST')
+        try:
+            with opener(request, timeout=35) as response:
+                result = json.load(response)
+        except HTTPError as error:
+            if error.code == 404:
+                print('Modelo %s no disponible; comprobando otra opción.' % model)
+                continue
+            raise RuntimeError('Falló la generación de prueba con %s (HTTP %d)' % (model, error.code)) from None
+        candidates = result.get('candidates', [])
+        parts = candidates[0].get('content', {}).get('parts', []) if candidates else []
+        if not any(p.get('text', '').strip() for p in parts if not p.get('thought')):
+            raise ValueError('El proveedor no devolvió texto visible con ' + model)
+        return model
+    raise ValueError('Los modelos probados devolvieron 404; no se cambió la configuración')
+
+
+def configure(path=Path('/etc/syncpass/syncpass.env')):
+    if os.geteuid() != 0:
+        raise RuntimeError("Ejecuta con sudo en EC2")
+    current = path.read_text()
+    key = getpass.getpass('Clave Gemini existente (entrada oculta, no pegar en el chat): ').strip()
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{20,}', key):
+        raise ValueError('Pega solamente el valor de la clave, sin el comando curl, comillas ni espacios')
+    model = validate_provider(key)
     updated = current
     for name, value in [('GEMINI_API_KEY', key), ('GEMINI_MODEL', model)]:
         line = name + '=' + value
